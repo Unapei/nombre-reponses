@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Nombre de réponses</title>
+<!--
+  Page « Nombre de réponses » pour les formateurs (Unapei, outil Questionnaires H3T).
+  Lien : <adresse de cette page>?id=<identifiant du tableur des réponses>
+
+  Cette page ne contient aucune donnée. Elle demande seulement le NOMBRE de réponses à l'application
+  Apps Script du service formation (apps_script/Code.gs), SANS envoyer les cookies
+  Google du navigateur : Google voit un visiteur anonyme. Cela évite l'erreur « Impossible d'ouvrir le
+  fichier pour le moment », qu'affiche Google quand plusieurs comptes Google sont connectés dans le
+  navigateur et qu'on ouvre directement l'application Apps Script.
+  Le titre du questionnaire n'est volontairement pas affiché (revue de sécurité du 08/12/2026) : il
+  viendrait du tableur, et un tiers pourrait faire afficher ici le texte de son choix. Le formateur sait
+  de quel questionnaire il s'agit grâce au libellé du lien (« Nombre de réponses – … »).
+
+  Ne pas modifier sur l'hébergeur : modifier ce fichier dans le dépôt de l'outil (page_publique/index.html),
+  puis le recopier.
+-->
+<style>
+  body { margin: 0; font-family: "Segoe UI", Roboto, Arial, sans-serif; color: #1D1C1D; background: #fff; }
+  .bandeau { height: 8px; background: #d0df8f; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 20px; text-align: center; }
+  h1 { font-family: Georgia, serif; font-size: 20px; font-weight: normal; margin: 0 0 6px; }
+  .titre { font-size: 15px; color: #646a74; margin: 0 0 24px; }
+  .nombre { font-size: 120px; font-weight: bold; line-height: 1; color: #537d82; margin: 0; }
+  .libelle { font-size: 22px; margin: 8px 0 24px; }
+  .erreur { font-size: 17px; margin: 32px 0; }
+  .etat { font-size: 14px; color: #646a74; margin: 0 0 16px; min-height: 1.4em; }
+  button { font: inherit; font-size: 16px; font-weight: bold; padding: 10px 22px; border-radius: 6px;
+           border: 1px solid #1D1C1D; background: #537d82; color: #fff; cursor: pointer; }
+  button:hover, button:focus-visible { background: #3f6266; outline: 2px solid #176921; outline-offset: 2px; }
+  .note { font-size: 13px; color: #646a74; margin-top: 32px; }
+</style>
+</head>
+<body>
+<div class="bandeau"></div>
+<main>
+  <h1>Questionnaire de la formation</h1>
+  <p class="titre">Nombre de personnes qui ont répondu à ce questionnaire</p>
+  <div aria-live="polite">
+    <p class="nombre" id="nombre">…</p>
+    <p class="libelle" id="libelle">Chargement…</p>
+  </div>
+  <p class="etat" id="etat"></p>
+  <button type="button" id="bouton">Actualiser</button>
+  <p class="note">Se met à jour toute seule toutes les 30 secondes. Aucune réponse n'est affichée ici, seulement leur nombre.</p>
+  <noscript><p class="erreur">Cette page a besoin de JavaScript pour afficher le nombre de réponses.</p></noscript>
+</main>
+<script>
+  // Adresse de l'application Apps Script (se termine par /exec). À changer seulement si l'application
+  // a été republiée sous une autre adresse.
+  const SCRIPT = 'https://script.google.com/macros/s/AKfycbzRy2_l1N_SsDUWGf_Ets3gk7yYoDmnp28fjvplXQqWysiwA8OYItE9yTe7ozlNe4Y-/exec';
+  const ID = new URLSearchParams(location.search).get('id') || '';
+  const ID_VALIDE = /^[A-Za-z0-9_-]{20,100}$/.test(ID);
+  const DEBUT = Date.now();
+  const DUREE_MAX = 6 * 3600 * 1000; // plus de mise à jour automatique au bout de 6 heures
+  let enCours = false;
+  let dejaAffiche = false;
+
+  const el = function (id) { return document.getElementById(id); };
+
+  function afficherErreurLien() {
+    el('nombre').style.display = 'none';
+    el('libelle').className = 'erreur';
+    el('libelle').textContent = "Ce lien ne permet pas d'afficher le nombre de réponses. "
+      + "Vérifiez qu'il est complet, ou prévenez le service formation.";
+    el('etat').textContent = '';
+  }
+
+  function afficher(r) {
+    if (r && r.reessayer) {
+      erreurReseau();  // service saturé ou indisponible un moment : ce n'est pas le lien qui est faux
+    } else if (r && r.ok) {
+      dejaAffiche = true;
+      el('nombre').style.display = '';
+      el('nombre').textContent = r.n;
+      el('libelle').className = 'libelle';
+      el('libelle').textContent = r.n > 1 ? 'réponses reçues' : 'réponse reçue';
+      el('etat').textContent = 'Mis à jour à ' + r.heure;
+    } else {
+      afficherErreurLien();
+    }
+  }
+
+  function erreurReseau() {
+    if (!dejaAffiche) {
+      el('nombre').textContent = '?';
+      el('libelle').textContent = '';
+    }
+    el('etat').textContent = 'Mise à jour impossible pour le moment (connexion). Nouvel essai dans 30 secondes.';
+  }
+
+  function actualiser() {
+    if (enCours) return;
+    if (!ID_VALIDE) { afficherErreurLien(); return; }
+    enCours = true;
+    el('etat').textContent = 'Mise à jour…';
+    fetch(SCRIPT + '?format=json&id=' + encodeURIComponent(ID), {
+      credentials: 'omit',   // surtout pas de cookies Google : c'est ce qui évite l'erreur des comptes multiples
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+    })
+      .then(function (rep) { if (!rep.ok) throw new Error('HTTP ' + rep.status); return rep.json(); })
+      .then(afficher)
+      .catch(erreurReseau)
+      .then(function () { enCours = false; });
+  }
+
+  el('bouton').addEventListener('click', actualiser);
+  setInterval(function () {
+    if (document.visibilityState === 'visible' && Date.now() - DEBUT < DUREE_MAX) actualiser();
+  }, 30000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') actualiser();
+  });
+  actualiser();
+</script>
+</body>
+</html>
